@@ -2,7 +2,9 @@ package in.hundredmph.api.plan;
 
 import in.hundredmph.api.common.ApiException;
 import in.hundredmph.api.common.ErrorCode;
+import in.hundredmph.api.domain.plan.WeeklyPlan.DayNote;
 import in.hundredmph.api.domain.plan.WeeklyPlan.PlannedExercise;
+import in.hundredmph.api.domain.plan.WeeklyPlan.RestDayText;
 import in.hundredmph.api.domain.plan.WeeklyPlan;
 import in.hundredmph.api.domain.plan.WeeklyPlanRepository;
 import in.hundredmph.api.domain.schedule.DayOfWeek;
@@ -53,7 +55,7 @@ public class PlanService {
     /** Replaces the whole week. Staff-only; the writer's id is recorded. */
     public WeeklyPlanResponse replace(String userId, String updatedBy, UpdatePlanRequest request) {
         User member = requireMember(userId);
-        Map<DayOfWeek, List<PlannedExercise>> days = parseAndValidate(request.days());
+        Map<DayOfWeek, List<PlannedExercise>> days = parseDays(request.days());
 
         Instant now = Instant.now();
         WeeklyPlan plan = plans.findByUserId(userId).orElseGet(() -> {
@@ -64,7 +66,18 @@ public class PlanService {
             return fresh;
         });
 
+        // A body from an app build older than notes carries neither field, and
+        // saving from it must not wipe what the coach wrote with a newer one.
+        Map<DayOfWeek, List<DayNote>> notes =
+                request.notes() == null ? plan.getNotes() : parseNotes(request.notes());
+        Map<DayOfWeek, RestDayText> restDays = new EnumMap<>(DayOfWeek.class);
+        restDays.putAll(request.restDays() == null ? plan.getRestDays() : parseRestDays(request.restDays()));
+
         plan.setDays(days);
+        plan.setNotes(notes);
+        // Rest-day text is only for rest days: a day that now has work drops it.
+        restDays.keySet().removeIf(plan::hasWorkOn);
+        plan.setRestDays(restDays);
         plan.setUpdatedBy(updatedBy);
         plan.setUpdatedAt(now);
         plans.save(plan);
@@ -77,31 +90,26 @@ public class PlanService {
         return plans.findByUserId(userId).map(plan -> plan.on(day)).orElse(List.of());
     }
 
+    /** Exercises or notes: a day with only a run on it is still a training day. */
     public boolean hasWorkOn(String userId, DayOfWeek day) {
-        return !plannedOn(userId, day).isEmpty();
+        return plans.findByUserId(userId).map(plan -> plan.hasWorkOn(day)).orElse(false);
     }
 
-    /** Whether the coach has written anything at all for this member. */
+    /** Whether the coach has put any work on this member's week. */
     public boolean hasAnyWork(String userId) {
         return plans.findByUserId(userId)
-                .map(plan -> plan.getDays().values().stream().anyMatch(lines -> !lines.isEmpty()))
+                .map(plan -> DayOfWeek.ordered().stream().anyMatch(plan::hasWorkOn))
                 .orElse(false);
     }
 
     // ---------------------------------------------------------------- helpers
 
-    private Map<DayOfWeek, List<PlannedExercise>> parseAndValidate(
+    private Map<DayOfWeek, List<PlannedExercise>> parseDays(
             Map<String, List<UpdatePlanRequest.PlannedExerciseInput>> requested) {
         Map<DayOfWeek, List<PlannedExercise>> days = new EnumMap<>(DayOfWeek.class);
 
         for (Map.Entry<String, List<UpdatePlanRequest.PlannedExerciseInput>> entry : requested.entrySet()) {
-            DayOfWeek day;
-            try {
-                day = DayOfWeek.from(entry.getKey());
-            } catch (IllegalArgumentException ex) {
-                throw new ApiException(ErrorCode.SCHEDULE_INVALID_DAY,
-                        "Not a day of the week: " + entry.getKey(), Map.of("day", entry.getKey()));
-            }
+            DayOfWeek day = dayFrom(entry.getKey());
 
             List<UpdatePlanRequest.PlannedExerciseInput> lines = entry.getValue();
             if (lines == null || lines.isEmpty()) continue;
@@ -127,9 +135,53 @@ public class PlanService {
         return days;
     }
 
+    private Map<DayOfWeek, List<DayNote>> parseNotes(Map<String, List<UpdatePlanRequest.DayNoteInput>> requested) {
+        Map<DayOfWeek, List<DayNote>> notes = new EnumMap<>(DayOfWeek.class);
+        for (Map.Entry<String, List<UpdatePlanRequest.DayNoteInput>> entry : requested.entrySet()) {
+            DayOfWeek day = dayFrom(entry.getKey());
+            List<UpdatePlanRequest.DayNoteInput> rows = entry.getValue();
+            if (rows == null || rows.isEmpty()) continue;
+            notes.put(day, rows.stream()
+                    .map(row -> new DayNote(
+                            row.activity().trim(), clean(row.duration()), clean(row.intensity()), clean(row.note())))
+                    .toList());
+        }
+        return notes;
+    }
+
+    private Map<DayOfWeek, RestDayText> parseRestDays(Map<String, UpdatePlanRequest.RestDayInput> requested) {
+        Map<DayOfWeek, RestDayText> restDays = new EnumMap<>(DayOfWeek.class);
+        for (Map.Entry<String, UpdatePlanRequest.RestDayInput> entry : requested.entrySet()) {
+            DayOfWeek day = dayFrom(entry.getKey());
+            UpdatePlanRequest.RestDayInput text = entry.getValue();
+            if (text == null) continue;
+            String title = clean(text.title());
+            String message = clean(text.message());
+            // Both blank means the app's own rest text, which is the default anyway.
+            if (title.isEmpty() && message.isEmpty()) continue;
+            restDays.put(day, new RestDayText(title, message));
+        }
+        return restDays;
+    }
+
+    private static DayOfWeek dayFrom(String wire) {
+        try {
+            return DayOfWeek.from(wire);
+        } catch (IllegalArgumentException ex) {
+            throw new ApiException(ErrorCode.SCHEDULE_INVALID_DAY,
+                    "Not a day of the week: " + wire, Map.of("day", wire));
+        }
+    }
+
+    private static String clean(String value) {
+        return value == null ? "" : value.trim();
+    }
+
     private WeeklyPlanResponse toResponse(String userId, WeeklyPlan plan) {
         // Every day present, Monday first, so the client never has to fill gaps.
         Map<String, List<PlannedExerciseResponse>> days = new LinkedHashMap<>();
+        Map<String, List<DayNote>> notes = new LinkedHashMap<>();
+        Map<String, RestDayText> restDays = new LinkedHashMap<>();
         for (DayOfWeek day : DayOfWeek.ordered()) {
             List<PlannedExercise> planned = plan == null ? List.of() : plan.on(day);
             days.put(day.wire(), planned.stream()
@@ -139,10 +191,13 @@ public class PlanService {
                             line.prescription(),
                             exercises.find(line.exerciseId()).orElse(null)))
                     .toList());
+            notes.put(day.wire(), plan == null ? List.of() : plan.notesOn(day));
+            RestDayText restText = plan == null ? null : plan.getRestDays().get(day);
+            if (restText != null) restDays.put(day.wire(), restText);
         }
 
         if (plan == null) {
-            return new WeeklyPlanResponse(userId, days, null, null, null);
+            return new WeeklyPlanResponse(userId, days, notes, restDays, null, null, null);
         }
 
         String updatedByName = Optional.ofNullable(plan.getUpdatedBy())
@@ -150,7 +205,8 @@ public class PlanService {
                 .map(User::getFullName)
                 .orElse(null);
 
-        return new WeeklyPlanResponse(userId, days, plan.getUpdatedBy(), updatedByName, plan.getUpdatedAt());
+        return new WeeklyPlanResponse(
+                userId, days, notes, restDays, plan.getUpdatedBy(), updatedByName, plan.getUpdatedAt());
     }
 
     private User requireMember(String userId) {
