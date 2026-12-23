@@ -64,6 +64,8 @@ public class SecurityConfig {
                         .requestMatchers("/v1/auth/**").permitAll()
                         // Program list backs the pre-selection screen (README §5.3).
                         .requestMatchers(HttpMethod.GET, "/v1/programs").permitAll()
+                        // What a visitor with no account may watch. Only what an admin put there.
+                        .requestMatchers(HttpMethod.GET, "/v1/free-page").permitAll()
                         .requestMatchers("/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);

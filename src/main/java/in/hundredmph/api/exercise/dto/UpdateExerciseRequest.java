@@ -1,6 +1,7 @@
 package in.hundredmph.api.exercise.dto;
 
 import jakarta.validation.constraints.Size;
+import java.util.List;
 
 /**
  * PATCH /v1/admin/exercises/{id}. Every field is optional; null leaves it
@@ -13,7 +14,9 @@ import jakarta.validation.constraints.Size;
  */
 public record UpdateExerciseRequest(
         @Size(max = 80) String name,
+        /** What older app builds send. {@code categories} wins when both are there. */
         String category,
+        List<String> categories,
         @Size(max = 100) String focus,
         @Size(max = 200) String prerequisites,
         @Size(max = 2000) String instructions,

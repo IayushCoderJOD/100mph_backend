@@ -50,7 +50,8 @@ public class ExerciseLibrary {
 
     /** Mirrors EXERCISE_CATEGORIES in the app's src/data/categories.ts. */
     public static final Set<String> CATEGORIES = Set.of(
-            "back", "core", "hips_glutes", "lower_body", "ankle_calf", "upper_body", "mobility", "athletic");
+            "back", "core", "hips_glutes", "lower_body", "ankle_calf", "upper_body", "mobility", "endurance",
+            "athletic", "plyometrics");
 
     private static final Comparator<Exercise> BY_NAME =
             Comparator.comparing(exercise -> exercise.name() == null ? "" : exercise.name().toLowerCase(Locale.ROOT));
@@ -143,13 +144,13 @@ public class ExerciseLibrary {
     // --------------------------------------------------------------- writes
 
     public Exercise create(CreateExerciseRequest request, String adminId) {
-        String category = requireCategory(request.category());
+        List<String> categories = requireCategories(request.category(), request.categories());
         Instant now = Instant.now();
 
         ExerciseDocument doc = new ExerciseDocument();
         doc.setProgramId(blankToNull(request.programId()));
         doc.setName(request.name().trim());
-        doc.setCategory(category);
+        doc.setCategories(categories);
         doc.setFocus(blankToNull(request.focus()));
         doc.setPrerequisites(blankToNull(request.prerequisites()));
         doc.setInstructions(blankToNull(request.instructions()));
@@ -189,7 +190,9 @@ public class ExerciseLibrary {
             }
             doc.setName(request.name().trim());
         }
-        if (request.category() != null) doc.setCategory(requireCategory(request.category()));
+        if (request.category() != null || request.categories() != null) {
+            doc.setCategories(requireCategories(request.category(), request.categories()));
+        }
         if (request.focus() != null) doc.setFocus(blankToNull(request.focus()));
         if (request.prerequisites() != null) doc.setPrerequisites(blankToNull(request.prerequisites()));
         if (request.instructions() != null) doc.setInstructions(blankToNull(request.instructions()));
@@ -263,12 +266,21 @@ public class ExerciseLibrary {
         byId = Map.copyOf(next);
     }
 
-    private static String requireCategory(String category) {
-        String value = category == null ? "" : category.trim();
-        if (!CATEGORIES.contains(value)) {
-            throw ApiException.of(ErrorCode.VALIDATION_FAILED, "Unknown category " + value);
+    private static List<String> requireCategories(String single, List<String> several) {
+        List<String> asked = several != null ? several : single == null ? List.of() : List.of(single);
+        List<String> categories = asked.stream()
+                .map(category -> category == null ? "" : category.trim())
+                .distinct()
+                .toList();
+        if (categories.isEmpty()) {
+            throw ApiException.of(ErrorCode.VALIDATION_FAILED, "A movement needs a category");
         }
-        return value;
+        for (String category : categories) {
+            if (!CATEGORIES.contains(category)) {
+                throw ApiException.of(ErrorCode.VALIDATION_FAILED, "Unknown category " + category);
+            }
+        }
+        return categories;
     }
 
     private static String blankToNull(String value) {
