@@ -1,6 +1,7 @@
 package in.hundredmph.api.content.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import java.util.List;
 
 /**
  * A movement in the exercise library, as every screen reads it.
@@ -15,8 +16,10 @@ public record Exercise(
         /** The program it was written for. Optional: category, not program, is how it is found. */
         String programId,
         String name,
-        /** How the picker shelves it: back, core, hips_glutes, lower_body, ankle_calf, upper_body, mobility, athletic. */
+        /** The first of {@code categories}, for app builds from before there could be several. */
         String category,
+        /** Every shelf the picker shows it on, each one of ExerciseLibrary.CATEGORIES. */
+        List<String> categories,
         /** One line on what it works, for the list and the guide subtitle. */
         String focus,
         /** A media key (demos/…mp4) resolved against the client's media host. Null until filmed. */
@@ -36,6 +39,15 @@ public record Exercise(
         boolean videoHasSound,
         /** Members hear the video. Off plays it muted, even when the file has sound. */
         boolean soundOn) {
+
+    /** The catalogue file and older documents only carry the single category. */
+    public Exercise {
+        if (categories == null || categories.isEmpty()) {
+            categories = category == null ? List.of() : List.of(category);
+        } else {
+            categories = List.copyOf(categories);
+        }
+    }
 
     /** Offered in the picker: filmed, and not retired. Derived, so not on the wire. */
     @JsonIgnore

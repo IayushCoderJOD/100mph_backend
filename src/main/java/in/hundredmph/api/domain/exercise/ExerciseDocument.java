@@ -2,6 +2,7 @@ package in.hundredmph.api.domain.exercise;
 
 import in.hundredmph.api.content.model.Exercise;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
@@ -35,6 +36,9 @@ public class ExerciseDocument {
     private String name;
 
     private String category;
+
+    /** Null on documents from before a movement could sit on several shelves. */
+    private List<String> categories;
 
     private String focus;
 
@@ -93,7 +97,7 @@ public class ExerciseDocument {
     public void applyCatalogue(Exercise exercise, Instant now) {
         programId = exercise.programId();
         name = exercise.name();
-        category = exercise.category();
+        setCategories(exercise.categories());
         focus = exercise.focus();
         videoUrl = exercise.videoUrl();
         thumbnailUrl = exercise.thumbnailUrl();
@@ -113,7 +117,7 @@ public class ExerciseDocument {
     }
 
     public Exercise toExercise() {
-        return new Exercise(id, programId, name, category, focus, videoUrl, thumbnailUrl,
+        return new Exercise(id, programId, name, category, categories, focus, videoUrl, thumbnailUrl,
                 prerequisites, instructions, purpose, suggestedSets, hidden, videoHasSound, soundOn);
     }
 
@@ -134,7 +138,12 @@ public class ExerciseDocument {
     public void setName(String name) { this.name = name; }
 
     public String getCategory() { return category; }
-    public void setCategory(String category) { this.category = category; }
+
+    public List<String> getCategories() { return categories; }
+    public void setCategories(List<String> categories) {
+        this.categories = categories;
+        this.category = categories.isEmpty() ? null : categories.get(0);
+    }
 
     public String getFocus() { return focus; }
     public void setFocus(String focus) { this.focus = focus; }

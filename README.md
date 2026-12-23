@@ -91,8 +91,9 @@ Base `/v1`. JSON only, `Authorization: Bearer <access_token>` unless noted.
 | `PATCH` | `/admin/users/{id}/status` | `{ status }` — active / invited / suspended; not your own |
 | `PUT` | `/admin/users/{id}/password` | `{ password }` — a new temporary password; ends every session. The recovery path until reset emails are wired |
 | `GET` | `/admin/exercises` | The whole exercise library, drafts and hidden included |
-| `POST` | `/admin/exercises` | `{ name, category, focus?, prerequisites?, instructions?, purpose?, suggested_sets? }` — a new movement, text first |
+| `POST` | `/admin/exercises` | `{ name, categories, focus?, prerequisites?, instructions?, purpose?, suggested_sets? }` — a new movement, text first |
 | `PATCH` | `/admin/exercises/{id}` | Any of the above, `hidden`, and `video_key` / `thumbnail_key` to attach an uploaded file (checked against the bucket) |
+| `GET` `PUT` | `/admin/free-page` | `{ published, title, intro, exercise_ids }` — the page visitors see without an account, saved whole |
 | `POST` | `/admin/exercises/uploads` | `{ kind: video\|poster, content_type, size_bytes, file_name }` → a one-time PUT URL straight to R2 |
 
 ### Exercise library
@@ -107,7 +108,7 @@ hand-encoded demos.
 
 ### Public
 
-`GET /v1/health`, `GET /v1/programs`.
+`GET /v1/health`, `GET /v1/programs`, `GET /v1/free-page`.
 
 ## How it works
 
